@@ -2,6 +2,6 @@
   "name": "stockfit-web",
   "compatibility_date": "2026-12-30",
   "assets": {
-    "directory": "./site"
+    "directory": "./StockFit-Web-Beta/site"
   }
 }
