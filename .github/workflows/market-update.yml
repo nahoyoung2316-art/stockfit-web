@@ -1,0 +1,48 @@
+name: Update StockFit market data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: stockfit-market-data
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare data branch
+        run: |
+          git show "$GITHUB_SHA:StockFit-Web-Beta/scripts/collect_market.py" > /tmp/collect_market.py
+          git show "$GITHUB_SHA:StockFit-Web-Beta/scripts/collect_events.py" > /tmp/collect_events.py
+          git show "$GITHUB_SHA:StockFit-Web-Beta/site/data/events.json" > /tmp/stockfit-events-seed.json
+          if git fetch origin refs/heads/market-data; then
+            git switch -C market-data FETCH_HEAD
+          else
+            git switch -c market-data
+          fi
+      - name: Collect backlog totals
+        continue-on-error: true
+        env:
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+        run: python3 /tmp/collect_market.py
+      - name: Collect company events
+        continue-on-error: true
+        env:
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+        run: python3 /tmp/collect_events.py
+      - name: Publish market data
+        run: |
+          git config user.name 'StockFit data updater'
+          git config user.email 'stockfit-updater@users.noreply.github.com'
+          git add StockFit-Web-Beta/site/data/orders.json StockFit-Web-Beta/site/data/events.json
+          for file in backlog-state.json market-state.json; do
+            if [ -f "StockFit-Web-Beta/site/data/$file" ]; then git add "StockFit-Web-Beta/site/data/$file"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update market data [skip ci]'
+            git push origin HEAD:refs/heads/market-data
+          fi
