@@ -2,54 +2,76 @@ name: Update OpenDART snapshot
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 0-10 * * 1-5'
+    - cron: '*/5 * * * *'
 permissions:
   contents: write
 concurrency:
-  group: disclosure-update
+  group: dart-data-update
   cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch company directory
+      - name: Select data branch
+        run: |
+          if git fetch origin refs/heads/dart-data; then
+            git switch -C dart-data FETCH_HEAD
+          else
+            git switch -c dart-data
+          fi
+      - name: Collect recent disclosures
         env:
           OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
         run: |
           python3 - <<'PY'
-          import io, json, os, zipfile, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          from urllib.parse import urlencode
+          from urllib.request import urlopen
           key = os.environ.get('OPENDART_API_KEY', '').strip()
           if not key:
-              raise SystemExit('OPENDART_API_KEY is required')
-          url = 'https://opendart.fss.or.kr/api/corpCode.xml?' + urllib.parse.urlencode({'crtfc_key': key})
-          try:
-              with urllib.request.urlopen(url, timeout=60) as response:
-                  archive = zipfile.ZipFile(io.BytesIO(response.read()))
-              root = ET.fromstring(archive.read(archive.namelist()[0]))
-          except Exception:
-              raise SystemExit('OpenDART company directory download failed') from None
-          companies = []
-          for item in root.findall('list'):
-              code = (item.findtext('stock_code') or '').strip()
-              if code:
-                  companies.append({'name': (item.findtext('corp_name') or '').strip(), 'code': code, 'corpCode': (item.findtext('corp_code') or '').strip()})
-          if not companies:
-              raise SystemExit('Empty company directory')
-          with open('StockFit-Web-Beta/site/data/companies.json', 'w', encoding='utf-8') as output:
-              json.dump(companies, output, ensure_ascii=False, separators=(',', ':'))
-          print('Company directory entries:', len(companies))
+              raise SystemExit('OpenDART key unavailable')
+          now = datetime.now(timezone(timedelta(hours=9)))
+          path = Path('StockFit-Web-Beta/site/data/disclosures.json')
+          old = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+          cutoff = (now - timedelta(days=7)).strftime('%Y%m%d')
+          items = {r['rcept_no']: r for r in old.get('items', []) if r.get('rcept_no') and r.get('rcept_dt', '') >= cutoff}
+          for page in range(1, 41):
+              params = urlencode({'crtfc_key': key, 'bgn_de': (now-timedelta(days=1)).strftime('%Y%m%d'), 'end_de': now.strftime('%Y%m%d'), 'page_no': page, 'page_count': 100, 'sort': 'date', 'sort_mth': 'desc'})
+              try:
+                  with urlopen('https://opendart.fss.or.kr/api/list.json?' + params, timeout=20) as response:
+                      result = json.load(response)
+              except Exception:
+                  raise SystemExit('OpenDART request failed; previous data retained') from None
+              status = result.get('status')
+              if status == '013' and page == 1:
+                  break
+              if status != '000':
+                  raise SystemExit('OpenDART status ' + str(status))
+              for r in result.get('list', []):
+                  if r.get('rcept_no'):
+                      items[r['rcept_no']] = {k: r.get(k, '') for k in ('corp_name', 'corp_code', 'stock_code', 'report_nm', 'rcept_no', 'rcept_dt')}
+              if page >= int(result.get('total_page', 1)):
+                  break
+          else:
+              raise SystemExit('Page limit reached; previous data retained')
+          rows = sorted(items.values(), key=lambda r: r['rcept_no'], reverse=True)[:10000]
+          if not rows:
+              raise SystemExit('No data; previous data retained')
+          scope = 'OpenDART 전체 법인 최근 공시, 최대 7일·10,000건'
+          if rows != old.get('items') or old.get('scope') != scope:
+              path.write_text(json.dumps({'updated': now.isoformat(timespec='seconds'), 'scope': scope, 'items': rows}, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+          print('Disclosure records:', len(rows))
           PY
-      - name: Fetch disclosures
-        env:
-          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
-        run: python3 StockFit-Web-Beta/scripts/update_disclosures.py
-      - name: Publish snapshot
+      - name: Publish data only
         run: |
-          git config user.name "StockFit data updater"
-          git config user.email "stockfit-updater@users.noreply.github.com"
-          git add StockFit-Web-Beta/site/data/disclosures.json StockFit-Web-Beta/site/data/companies.json
+          git config user.name 'StockFit data updater'
+          git config user.email 'stockfit-updater@users.noreply.github.com'
+          git add StockFit-Web-Beta/site/data/disclosures.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update OpenDART company directory and disclosures"
-            git push
+            git commit -m 'Update disclosure data [skip ci]'
+            git push origin HEAD:refs/heads/dart-data
           fi
