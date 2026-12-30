@@ -51,10 +51,13 @@ document.addEventListener('click',e=>{let b=e.target.closest('button[data-compan
 
 async function refreshDisclosures(){
  try{
-  let url='https://raw.githubusercontent.com/nahoyoung2316-art/stockfit-web/dart-data/StockFit-Web-Beta/site/data/disclosures.json?v='+Math.floor(Date.now()/60000);
-  let response=await fetch(url);if(!response.ok)return;
-  let next=await response.json();if(!Array.isArray(next.items)||!next.updated||Number.isNaN(Date.parse(next.updated)))return;
+  const base='https://raw.githubusercontent.com/nahoyoung2316-art/stockfit-web/dart-data/StockFit-Web-Beta/site/data/';
+  const version='?v='+Math.floor(Date.now()/60000);
+  const read=async name=>{let r=await fetch(base+name+version);if(!r.ok)throw Error();return r.json()};
+  let next=await read('disclosures.json');
+  if(!Array.isArray(next.items)||!next.updated||Number.isNaN(Date.parse(next.updated)))return;
   if(Date.parse(next.updated)<=Date.parse(data.disclosures.updated||'1970-01-01'))return;
+  if(next.parts){let parts=await Promise.all(Array.from({length:next.parts},(_,i)=>read('disclosures-part-'+(i+1)+'.json')));next.items=[...next.items,...parts.flatMap(p=>Array.isArray(p.items)?p.items:[])];}
   if(document.activeElement?.matches('input,textarea'))return;
   data.disclosures=next;render();
  }catch{}
