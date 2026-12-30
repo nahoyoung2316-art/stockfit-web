@@ -1,6 +1,6 @@
 const pages=[['companies','기업 검색'],['home','대시보드'],['issues','공시 이슈'],['orders','수주잔고'],['events','기업 일정'],['watch','관심 기업']];
-let marketQuery='';
-const marketMatch=name=>page!=='orders'&&page!=='events'||String(name||'').toLowerCase().replace(/s/g,'').includes(marketQuery.toLowerCase().replace(/s/g,''));
+let marketQuery='',marketLimit=100;
+const marketMatch=name=>page!=='orders'&&page!=='events'||String(name||'').toLowerCase().split(' ').join('').includes(marketQuery.toLowerCase().split(' ').join(''));
 function marketSearch(){return '<div class="toolbar"><input id="market-search" aria-label="기업명 검색" placeholder="기업명 검색" value="'+esc(marketQuery)+'"></div>'}
 let page='home',data={disclosures:{updated:null,items:[]},orders:[],events:[]},query='',kind='전체',orderBy='amount',watch=[];
 try{watch=JSON.parse(localStorage.getItem('stockfit-watch')||'[]');if(!Array.isArray(watch))watch=[]}catch{watch=[]}
@@ -13,8 +13,13 @@ function toggle(name){watch=watch.includes(name)?watch.filter(n=>n!==name):[...w
 function title(t,d){return '<div class="eyebrow">STOCKFIT RESEARCH</div><h1>'+t+'</h1><p class="sub">'+d+'</p>'}
 function head(t,p){return '<div class="head"><h2>'+t+'</h2>'+(p?'<button class="link" data-go="'+p+'">전체 보기 →</button>':'')+'</div>'}
 function filings(items){return items.slice(0,100).map(i=>{let link=dart(i.rcept_no),c=category(i.report_nm);return '<article class="issue"><span class="tag">'+c+'</span> <span class="muted">'+esc(i.corp_name)+' · '+date(i.rcept_dt)+'</span><h3>'+esc(i.report_nm)+'</h3><div class="toolbar">'+(link?'<a href="'+link+'" target="_blank" rel="noopener">공시 원문 ↗</a>':'')+'<button class="link" data-watch="'+esc(i.corp_name)+'">'+(watch.includes(i.corp_name)?'관심 해제':'관심 등록')+'</button></div></article>'}).join('')||'<div class="empty">표시할 공시가 없습니다. 데이터 수집 상태를 확인하세요.</div>'}
-function orders(){let list=[...data.orders].filter(o=>Number.isFinite(o.amount)&&o.amount>=0&&(orderBy!=='ratio'||Number.isFinite(o.ratio))).sort((a,b)=>(orderBy==='ratio'?b.ratio-a.ratio:b.amount-a.amount));return list.map((o,i)=>({...o,rank:i+1})).filter(o=>marketMatch(o.company)).map((o,i)=>'<div class="row"><span class="tag">'+o.rank+'</span><div class="body"><b>'+esc(o.company)+'</b><small>기준일 '+esc(o.asOf)+' · '+esc(o.scope)+'</small>'+(/^https:\/\//.test(o.url||'')?'<a href="'+esc(o.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div><b>'+(orderBy==='ratio'?o.ratio.toFixed(1)+'배':(o.amount/10000).toLocaleString('ko-KR')+'조 원')+'</b></div>').join('')||'<div class="empty">'+(marketQuery&&page==='orders'?'검색 결과가 없습니다. 해당 기업의 수주잔고 자료가 아직 없을 수 있습니다.':'검증된 수주잔고 자료가 아직 등록되지 않았습니다.')+'</div>'}
-function events(){let today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});return [...data.events].filter(e=>String(e.date).slice(0,10)>=today&&marketMatch(e.company)).sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>'<div class="row"><span class="date">'+esc(e.date)+'</span><div class="body"><b>'+esc(e.company)+'</b><small>'+esc(e.title)+'</small></div>'+(/^https:\/\//.test(e.url||'')?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div>').join('')||'<div class="empty">'+(marketQuery&&page==='events'?'검색 결과가 없습니다.':'확인된 기업 일정이 아직 등록되지 않았습니다.')+'</div>'}
+function marketResults(){
+ let isOrders=page==='orders';
+ let count=isOrders?data.orders.filter(o=>Number.isFinite(o.amount)&&o.amount>=0&&marketMatch(o.company)).length:data.events.filter(e=>String(e.date).slice(0,10)>=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})&&marketMatch(e.company)).length;
+ return (isOrders?orders():events())+(count>marketLimit?'<button class="link" data-more="1">더 보기</button>':'');
+}
+function orders(){let list=[...data.orders].filter(o=>Number.isFinite(o.amount)&&o.amount>=0&&(orderBy!=='ratio'||Number.isFinite(o.ratio))).sort((a,b)=>(orderBy==='ratio'?b.ratio-a.ratio:b.amount-a.amount));return list.map((o,i)=>({...o,rank:i+1})).filter(o=>marketMatch(o.company)).slice(0,page==='home'?5:marketLimit).map((o,i)=>'<div class="row"><span class="tag">'+o.rank+'</span><div class="body"><b>'+esc(o.company)+'</b><small>기준일 '+esc(o.asOf)+' · '+esc(o.scope)+'</small>'+(/^https:\/\//.test(o.url||'')?'<a href="'+esc(o.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div><b>'+(orderBy==='ratio'?o.ratio.toFixed(1)+'배':(o.amount/10000).toLocaleString('ko-KR')+'조 원')+'</b></div>').join('')||'<div class="empty">'+(marketQuery&&page==='orders'?'검색 결과가 없습니다. 해당 기업의 수주잔고 자료가 아직 없을 수 있습니다.':'검증된 수주잔고 자료가 아직 등록되지 않았습니다.')+'</div>'}
+function events(){let today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});return [...data.events].filter(e=>String(e.date).slice(0,10)>=today&&marketMatch(e.company)).sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(0,page==='home'?5:marketLimit).map(e=>'<div class="row"><span class="date">'+esc(e.date)+'</span><div class="body"><b>'+esc(e.company)+'</b><small>'+esc(e.title)+'</small></div>'+(/^https:\/\//.test(e.url||'')?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div>').join('')||'<div class="empty">'+(marketQuery&&page==='events'?'검색 결과가 없습니다.':'확인된 기업 일정이 아직 등록되지 않았습니다.')+'</div>'}
 function chips(list,current,attr){return '<div class="toolbar">'+list.map(([v,l])=>'<button class="chip '+(v===current?'active':'')+'" data-'+attr+'="'+v+'">'+l+'</button>').join('')+'</div>'}
 function render(){
  document.getElementById('nav').innerHTML=pages.map(([id,l])=>'<button data-go="'+id+'" class="'+(page===id?'active':'')+'">'+l+'</button>').join('');
@@ -32,15 +37,15 @@ function render(){
   '<div id="results">'+filings(items.filter(i=>(!watching||watch.includes(i.corp_name))&&(watching||kind==='전체'||category(i.report_nm)===kind)&&((i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()))))+'</div></section>';
  }
  if(page==='companies')body=companyPage();
- if(page==='orders')body=title('수주잔고 순위','공시 원문에서 확인한 기업의 수주잔고를 비교합니다.')+'<section class="card section">'+marketSearch()+'<div id="market-results">'+orders()+'</div><p class="note">현재 확인된 기업 중 총액 순위입니다. 보고서 기준일과 연결·별도 범위가 달라 전체 시장 순위로 해석할 수 없습니다.</p></section>';
- if(page==='events')body=title('기업 일정','공식 자료로 확인한 기업별 일정을 모았습니다.')+'<section class="card section">'+head('등록 일정')+marketSearch()+'<div id="market-results">'+events()+'</div></section>';
+ if(page==='orders')body=title('수주잔고 순위','공시 원문에서 확인한 기업의 수주잔고를 비교합니다.')+'<section class="card section">'+marketSearch()+'<div id="market-results">'+marketResults()+'</div><p class="note">현재 확인된 기업 중 총액 순위입니다. 보고서 기준일과 연결·별도 범위가 달라 전체 시장 순위로 해석할 수 없습니다.</p></section>';
+ if(page==='events')body=title('기업 일정','공식 자료로 확인한 기업별 일정을 모았습니다.')+'<section class="card section">'+head('등록 일정')+marketSearch()+'<div id="market-results">'+marketResults()+'</div></section>';
  if((page==='home'||page==='issues'||page==='watch')&&data.disclosures.scope)body+='<p class="note">현재 자료 범위 · '+esc(data.disclosures.scope)+(data.disclosures.scope.includes('초기 수집분')?' · 전체 기업 자동 수집은 아직 연결되지 않았습니다. ':' · 화면은 1분마다 확인합니다. ')+'<a href="https://dart.fss.or.kr/" target="_blank" rel="noopener">DART에서 전체 공시 검색 ↗</a></p>';
  document.getElementById('main').innerHTML=body+'<p class="foot">출처 OpenDART 및 개별 기업 공식 자료. 공시 자료의 수집 범위와 기준 시각을 확인하세요. 투자 판단은 원문을 확인하세요.</p>';
- let mi=document.getElementById('market-search');if(mi)mi.addEventListener('input',e=>{marketQuery=e.target.value;document.getElementById('market-results').innerHTML=page==='orders'?orders():events()});
+ let mi=document.getElementById('market-search');if(mi)mi.addEventListener('input',e=>{marketQuery=e.target.value;marketLimit=100;document.getElementById('market-results').innerHTML=marketResults()});
  let ci=document.getElementById('company-query');if(ci)ci.addEventListener('input',e=>{companyQuery=e.target.value;document.getElementById('company-results').innerHTML=companyRows(companyQuery)});
  let input=document.getElementById('search');if(input)input.addEventListener('input',e=>{query=e.target.value;let list=items.filter(i=>(page!=='watch'||watch.includes(i.corp_name))&&(page==='watch'||kind==='전체'||category(i.report_nm)===kind)&&(i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()));document.getElementById('results').innerHTML=(page==='issues'&&query.trim()?companyRows(query):'')+filings(list)});
 }
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.go){page=d.go;query='';marketQuery='';kind='전체';render()}else if(d.watch!==undefined)toggle(d.watch);else if(d.kind){kind=d.kind;render()}else if(d.sort){orderBy=d.sort;render()}});
+document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.more){marketLimit+=100;document.getElementById('market-results').innerHTML=marketResults();return}if(d.go){page=d.go;query='';marketQuery='';marketLimit=100;kind='전체';render()}else if(d.watch!==undefined)toggle(d.watch);else if(d.kind){kind=d.kind;render()}else if(d.sort){orderBy=d.sort;render()}});
 document.addEventListener('submit',e=>{if(e.target.id!=='addwatch')return;e.preventDefault();let n=String(new FormData(e.target).get('company')||'').trim();if(n&&!watch.includes(n))toggle(n)});
 async function init(){let files=['disclosures','orders','events','companies'];await Promise.all(files.map(async f=>{try{let r=await fetch('./data/'+f+'.json',{cache:'no-cache'});if(!r.ok)throw Error();let v=await r.json();data[f]=v}catch{}}));render()}
 
@@ -68,13 +73,14 @@ async function refreshDisclosures(){
 }
 
 async function refreshMarket(){
+ const base='https://raw.githubusercontent.com/nahoyoung2316-art/stockfit-web/market-data/StockFit-Web-Beta/site/data/';
+ const suffix='?v='+Math.floor(Date.now()/60000);
  try{
-  const base='https://raw.githubusercontent.com/nahoyoung2316-art/stockfit-web/dart-data/StockFit-Web-Beta/site/data/';
-  const suffix='?v='+Math.floor(Date.now()/60000);
-  let state=await fetch(base+'market-state.json'+suffix);if(!state.ok)return;
-  let r=await fetch(base+'events.json'+suffix);if(!r.ok)return;
-  let events=await r.json();if(!Array.isArray(events)||document.activeElement?.matches('input,textarea'))return;
-  if(JSON.stringify(events)!==JSON.stringify(data.events)){data.events=events;render()}
+  let results=await Promise.all(['orders','events'].map(async k=>{try{let r=await fetch(base+k+'.json'+suffix);if(!r.ok)return null;let v=await r.json();return Array.isArray(v)?v:null}catch{return null}}));
+  if(document.activeElement?.matches('input,textarea'))return;
+  let changed=false;
+  ['orders','events'].forEach((k,i)=>{if(results[i]&&JSON.stringify(results[i])!==JSON.stringify(data[k])){data[k]=results[i];changed=true}});
+  if(changed)render();
  }catch{}
 }
 render();init().then(()=>{refreshDisclosures();refreshMarket();setInterval(refreshDisclosures,60000);setInterval(refreshMarket,60000)});
