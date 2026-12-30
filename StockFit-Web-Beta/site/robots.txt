@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://stockfit-web1.nahoyoung2316.workers.dev/sitemap.xml
