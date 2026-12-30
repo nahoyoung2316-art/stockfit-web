@@ -1,0 +1,39 @@
+const pages=[['home','대시보드'],['issues','공시 이슈'],['orders','수주잔고'],['events','기업 일정'],['watch','관심 기업']];
+let page='home',data={disclosures:{updated:null,items:[]},orders:[],events:[]},query='',kind='전체',orderBy='amount',watch=[];
+try{watch=JSON.parse(localStorage.getItem('stockfit-watch')||'[]');if(!Array.isArray(watch))watch=[]}catch{watch=[]}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const category=t=>/수주|공급계약|판매계약/.test(t)?'계약':/실적|영업\(잠정\)|매출액|손익/.test(t)?'실적':/주주총회|기업설명회|IR\b/.test(t)?'주주·IR':/증자|사채|자기주식/.test(t)?'자금·주식':'기타';
+const stamp=s=>s?new Date(s).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}):'아직 수집되지 않음';
+const date=s=>/^\d{8}$/.test(s)?s.slice(0,4)+'.'+s.slice(4,6)+'.'+s.slice(6):esc(s);
+const dart=n=>/^\d{14}$/.test(n)?'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+n:null;
+function toggle(name){watch=watch.includes(name)?watch.filter(n=>n!==name):[...watch,name];localStorage.setItem('stockfit-watch',JSON.stringify(watch));render()}
+function title(t,d){return '<div class="eyebrow">STOCKFIT RESEARCH</div><h1>'+t+'</h1><p class="sub">'+d+'</p>'}
+function head(t,p){return '<div class="head"><h2>'+t+'</h2>'+(p?'<button class="link" data-go="'+p+'">전체 보기 →</button>':'')+'</div>'}
+function filings(items){return items.map(i=>{let link=dart(i.rcept_no),c=category(i.report_nm);return '<article class="issue"><span class="tag">'+c+'</span> <span class="muted">'+esc(i.corp_name)+' · '+date(i.rcept_dt)+'</span><h3>'+esc(i.report_nm)+'</h3><div class="toolbar">'+(link?'<a href="'+link+'" target="_blank" rel="noopener">공시 원문 ↗</a>':'')+'<button class="link" data-watch="'+esc(i.corp_name)+'">'+(watch.includes(i.corp_name)?'관심 해제':'관심 등록')+'</button></div></article>'}).join('')||'<div class="empty">표시할 공시가 없습니다. 데이터 수집 상태를 확인하세요.</div>'}
+function orders(){let list=[...data.orders].filter(o=>Number.isFinite(o.amount)&&o.amount>=0&&(orderBy!=='ratio'||Number.isFinite(o.ratio))).sort((a,b)=>(orderBy==='ratio'?b.ratio-a.ratio:b.amount-a.amount));return list.map((o,i)=>'<div class="row"><span class="tag">'+(i+1)+'</span><div class="body"><b>'+esc(o.company)+'</b><small>기준일 '+esc(o.asOf)+' · '+esc(o.scope)+'</small>'+(/^https:\/\//.test(o.url||'')?'<a href="'+esc(o.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div><b>'+(orderBy==='ratio'?o.ratio.toFixed(1)+'배':(o.amount/10000).toLocaleString('ko-KR')+'조 원')+'</b></div>').join('')||'<div class="empty">검증된 수주잔고 자료가 아직 등록되지 않았습니다.</div>'}
+function events(){return [...data.events].sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>'<div class="row"><span class="date">'+esc(e.date)+'</span><div class="body"><b>'+esc(e.company)+'</b><small>'+esc(e.title)+'</small></div>'+(/^https:\/\//.test(e.url||'')?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div>').join('')||'<div class="empty">확인된 기업 일정이 아직 등록되지 않았습니다.</div>'}
+function chips(list,current,attr){return '<div class="toolbar">'+list.map(([v,l])=>'<button class="chip '+(v===current?'active':'')+'" data-'+attr+'="'+v+'">'+l+'</button>').join('')+'</div>'}
+function render(){
+ document.getElementById('nav').innerHTML=pages.map(([id,l])=>'<button data-go="'+id+'" class="'+(page===id?'active':'')+'">'+l+'</button>').join('');
+ document.getElementById('status').textContent='공시 갱신 '+stamp(data.disclosures.updated);
+ let items=data.disclosures.items||[],body='';
+ if(page==='home')body=title('투자 대시보드','기업 공시와 수주, 일정을 한눈에 살펴보세요.')+
+ '<section class="hero"><div class="eyebrow">CORPORATE DISCLOSURES</div><h2>기업의 변화를 공시에서 찾다</h2><p>공시 원문을 확인하고 관심 기업을 저장하세요.</p><button class="action" data-go="issues">공시 살펴보기 →</button></section>'+
+ '<div class="metrics"><div class="metric"><small>수집 공시</small><strong>'+items.length+'건</strong></div><div class="metric"><small>등록 일정</small><strong>'+data.events.length+'건</strong></div><div class="metric"><small>관심 기업</small><strong>'+watch.length+'개</strong></div></div>'+
+ '<div class="grid"><section class="card">'+head('최근 공시','issues')+filings(items.slice(0,5))+'</section><div class="stack"><section class="card">'+head('수주잔고 순위','orders')+orders()+'</section><section class="card">'+head('기업 일정','events')+events()+'</section></div></div>';
+ if(page==='issues'||page==='watch'){
+  let watching=page==='watch';
+  body=title(watching?'관심 기업':'공시 이슈',watching?'이 브라우저에 저장한 기업의 공시를 확인하세요.':'공시 제목과 기업명을 검색하고 원문을 확인하세요.')+
+  '<section class="card section">'+(watching?'<form id="addwatch" class="toolbar"><input name="company" maxlength="80" required placeholder="공식 기업명 입력"><button class="action" type="submit">관심 추가</button></form>':'')+'<div class="toolbar"><input id="search" placeholder="기업명 또는 공시 제목 검색" value="'+esc(query)+'" aria-label="공시 검색"></div>'+
+  (watching?'<div class="toolbar">'+watch.map(n=>'<button class="chip" data-watch="'+esc(n)+'">'+esc(n)+' ×</button>').join('')+'</div>':chips(['전체','계약','실적','주주·IR','자금·주식','기타'].map(x=>[x,x]),kind,'kind'))+
+  '<div id="results">'+filings(items.filter(i=>(!watching||watch.includes(i.corp_name))&&(watching||kind==='전체'||category(i.report_nm)===kind)&&((i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()))))+'</div></section>';
+ }
+ if(page==='orders')body=title('수주잔고 순위','검증된 보고서 기준 수주잔고를 비교합니다.')+'<section class="card section">'+chips([['amount','총액'],['ratio','매출 대비']],orderBy,'sort')+orders()+'<p class="note">보고서 기준일과 연결·별도 범위를 확인하세요. 기준이 다른 수치는 직접 비교에 한계가 있습니다.</p></section>';
+ if(page==='events')body=title('기업 일정','공식 자료로 확인한 기업별 일정을 모았습니다.')+'<section class="card section">'+head('등록 일정')+events()+'</section>';
+ document.getElementById('main').innerHTML=body+'<p class="foot">출처 OpenDART 및 개별 기업 공식 자료. 공시는 주기적으로 수집되며 지연될 수 있습니다. 투자 판단은 원문을 확인하세요.</p>';
+ let input=document.getElementById('search');if(input)input.addEventListener('input',e=>{query=e.target.value;let list=items.filter(i=>(page!=='watch'||watch.includes(i.corp_name))&&(page==='watch'||kind==='전체'||category(i.report_nm)===kind)&&(i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()));document.getElementById('results').innerHTML=filings(list)});
+}
+document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.go){page=d.go;query='';kind='전체';render()}else if(d.watch!==undefined)toggle(d.watch);else if(d.kind){kind=d.kind;render()}else if(d.sort){orderBy=d.sort;render()}});
+document.addEventListener('submit',e=>{if(e.target.id!=='addwatch')return;e.preventDefault();let n=String(new FormData(e.target).get('company')||'').trim();if(n&&!watch.includes(n))toggle(n)});
+async function init(){let files=['disclosures','orders','events'];await Promise.all(files.map(async f=>{try{let r=await fetch('./data/'+f+'.json',{cache:'no-cache'});if(!r.ok)throw Error();let v=await r.json();data[f]=v}catch{}}));render()}
+render();init();
