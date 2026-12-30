@@ -1,4 +1,4 @@
-const pages=[['home','대시보드'],['issues','공시 이슈'],['orders','수주잔고'],['events','기업 일정'],['watch','관심 기업']];
+const pages=[['companies','기업 검색'],['home','대시보드'],['issues','공시 이슈'],['orders','수주잔고'],['events','기업 일정'],['watch','관심 기업']];
 let page='home',data={disclosures:{updated:null,items:[]},orders:[],events:[]},query='',kind='전체',orderBy='amount',watch=[];
 try{watch=JSON.parse(localStorage.getItem('stockfit-watch')||'[]');if(!Array.isArray(watch))watch=[]}catch{watch=[]}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,12 +28,24 @@ function render(){
   (watching?'<div class="toolbar">'+watch.map(n=>'<button class="chip" data-watch="'+esc(n)+'">'+esc(n)+' ×</button>').join('')+'</div>':chips(['전체','계약','실적','주주·IR','자금·주식','기타'].map(x=>[x,x]),kind,'kind'))+
   '<div id="results">'+filings(items.filter(i=>(!watching||watch.includes(i.corp_name))&&(watching||kind==='전체'||category(i.report_nm)===kind)&&((i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()))))+'</div></section>';
  }
+ if(page==='companies')body=companyPage();
  if(page==='orders')body=title('수주잔고 순위','검증된 보고서 기준 수주잔고를 비교합니다.')+'<section class="card section">'+chips([['amount','총액'],['ratio','매출 대비']],orderBy,'sort')+orders()+'<p class="note">보고서 기준일과 연결·별도 범위를 확인하세요. 기준이 다른 수치는 직접 비교에 한계가 있습니다.</p></section>';
  if(page==='events')body=title('기업 일정','공식 자료로 확인한 기업별 일정을 모았습니다.')+'<section class="card section">'+head('등록 일정')+events()+'</section>';
  document.getElementById('main').innerHTML=body+'<p class="foot">출처 OpenDART 및 개별 기업 공식 자료. 공시는 주기적으로 수집되며 지연될 수 있습니다. 투자 판단은 원문을 확인하세요.</p>';
- let input=document.getElementById('search');if(input)input.addEventListener('input',e=>{query=e.target.value;let list=items.filter(i=>(page!=='watch'||watch.includes(i.corp_name))&&(page==='watch'||kind==='전체'||category(i.report_nm)===kind)&&(i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()));document.getElementById('results').innerHTML=filings(list)});
+ let ci=document.getElementById('company-query');if(ci)ci.addEventListener('input',e=>{companyQuery=e.target.value;document.getElementById('company-results').innerHTML=companyRows(companyQuery)});
+ let input=document.getElementById('search');if(input)input.addEventListener('input',e=>{query=e.target.value;let list=items.filter(i=>(page!=='watch'||watch.includes(i.corp_name))&&(page==='watch'||kind==='전체'||category(i.report_nm)===kind)&&(i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()));document.getElementById('results').innerHTML=(page==='issues'&&query.trim()?companyRows(query):'')+filings(list)});
 }
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;if(d.go){page=d.go;query='';kind='전체';render()}else if(d.watch!==undefined)toggle(d.watch);else if(d.kind){kind=d.kind;render()}else if(d.sort){orderBy=d.sort;render()}});
 document.addEventListener('submit',e=>{if(e.target.id!=='addwatch')return;e.preventDefault();let n=String(new FormData(e.target).get('company')||'').trim();if(n&&!watch.includes(n))toggle(n)});
-async function init(){let files=['disclosures','orders','events'];await Promise.all(files.map(async f=>{try{let r=await fetch('./data/'+f+'.json',{cache:'no-cache'});if(!r.ok)throw Error();let v=await r.json();data[f]=v}catch{}}));render()}
+async function init(){let files=['disclosures','orders','events','companies'];await Promise.all(files.map(async f=>{try{let r=await fetch('./data/'+f+'.json',{cache:'no-cache'});if(!r.ok)throw Error();let v=await r.json();data[f]=v}catch{}}));render()}
+
+const starterCompanies = [
+ ['삼성전자','005930'],['SK하이닉스','000660'],['LG에너지솔루션','373220'],['삼성바이오로직스','207940'],['현대차','005380'],['기아','000270'],['NAVER','035420'],['카카오','035720'],['POSCO홀딩스','005490'],['삼성SDI','006400'],['한화에어로스페이스','012450'],['KB금융','105560'],['신한지주','055550'],['하나금융지주','086790'],['삼성생명','032830'],['LG화학','051910'],['LG전자','066570'],['삼성화재','000810'],['삼성물산','028260'],['LG','003550'],['두산에너빌리티','034020'],['효성중공업','298040'],['LS','006260'],['삼성전기','009150'],['포스코퓨처엠','003670'],['현대모비스','012330'],['HD한국조선해양','009540'],['SK텔레콤','017670'],['KT','030200'],['셀트리온','068270']
+].map(([name,code])=>({name,code}));
+let companyQuery='';
+function companyMatches(q){let all=Array.isArray(data.companies)&&data.companies.length?data.companies:starterCompanies;let term=q.toLowerCase().replace(/\s/g,'');return all.filter(c=>(c.name+' '+c.code).toLowerCase().replace(/\s/g,'').includes(term)).slice(0,50)}
+function companyRows(q){let matches=companyMatches(q);return matches.map(c=>'<div class="row"><div class="body"><b>'+esc(c.name)+'</b><small>종목코드 '+esc(c.code)+'</small></div><button class="link" data-company="'+esc(c.name)+'">공시 보기</button><button class="chip" data-watch="'+esc(c.name)+'">'+(watch.includes(c.name)?'관심 해제':'관심 등록')+'</button></div>').join('')||'<p class="empty">일치하는 기업이 없습니다. 기업명 또는 6자리 종목코드를 확인하세요.</p>'}
+function companyPage(){return title('기업 검색','기업명 또는 종목코드로 상장 기업을 찾으세요.')+'<section class="card section"><div class="toolbar"><input id="company-query" placeholder="예: 삼성전자 또는 005930" aria-label="기업 검색" value="'+esc(companyQuery)+'"></div><p class="muted">'+(Array.isArray(data.companies)&&data.companies.length?'OpenDART 상장 기업 목록':'주요 상장 기업 기본 목록')+' · 최대 50개 표시</p><div id="company-results">'+companyRows(companyQuery)+'</div></section>'}
+document.addEventListener('click',e=>{let b=e.target.closest('button[data-company]');if(b){page='issues';query=b.dataset.company;kind='전체';render()}});
+
 render();init();
