@@ -41,10 +41,11 @@ def main():
     today = datetime.now(KST).date()
     rows = []
     start = today - timedelta(days=89)
-    for category, detail in (("E", "E006"), ("I", "I002")):
+    for category, detail in (("E", "E006"), ("I", "I002"), ("I", "I001")):
         page = 1
         while True:
-            params = urllib.parse.urlencode({"crtfc_key": KEY, "bgn_de": start.strftime("%Y%m%d"),
+            begin = today - timedelta(days=29) if detail == "I001" else start
+            params = urllib.parse.urlencode({"crtfc_key": KEY, "bgn_de": begin.strftime("%Y%m%d"),
                 "end_de": today.strftime("%Y%m%d"), "pblntf_ty": category, "pblntf_detail_ty": detail,
                 "last_reprt_at": "Y", "page_count": 100, "page_no": page})
             try:
@@ -69,7 +70,7 @@ def main():
     seen = set(state.get("seen", []))
     candidates = [
         r for r in rows
-        if re.search(r"기업설명회\(IR\)개최|주주총회소집공고|주주총회소집결의", r.get("report_nm", ""))
+        if r.get("stock_code") and re.search(r"기업설명회\(IR\)개최|주주총회소집공고|주주총회소집결의", re.sub(r"\s+", "", r.get("report_nm", "")))
         and r.get("rcept_no") not in seen
     ]
     candidates.sort(key=lambda r: r.get("rcept_no", ""), reverse=True)
