@@ -37,7 +37,11 @@ jobs:
           now = datetime.now(timezone(timedelta(hours=9)))
           path = Path('StockFit-Web-Beta/site/data/disclosures.json')
           old = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
-          cutoff = (now - timedelta(days=7)).strftime('%Y%m%d')
+          if old.get('parts'):
+              for n in range(1, int(old['parts']) + 1):
+                  part = path.with_name(f'disclosures-part-{n}.json')
+                  old['items'].extend(json.loads(part.read_text(encoding='utf-8')).get('items', []))
+          cutoff = (now - timedelta(days=30)).strftime('%Y%m%d')
           items = {r['rcept_no']: r for r in old.get('items', []) if r.get('rcept_no') and r.get('rcept_dt', '') >= cutoff}
           for page in range(1, 41):
               params = urlencode({'crtfc_key': key, 'bgn_de': (now-timedelta(days=1)).strftime('%Y%m%d'), 'end_de': now.strftime('%Y%m%d'), 'page_no': page, 'page_count': 100, 'sort': 'date', 'sort_mth': 'desc'})
@@ -52,16 +56,16 @@ jobs:
               if status != '000':
                   raise SystemExit('OpenDART status ' + str(status))
               for r in result.get('list', []):
-                  if r.get('rcept_no'):
+                  if r.get('rcept_no') and r.get('stock_code'):
                       items[r['rcept_no']] = {k: r.get(k, '') for k in ('corp_name', 'corp_code', 'stock_code', 'report_nm', 'rcept_no', 'rcept_dt')}
               if page >= int(result.get('total_page', 1)):
                   break
           else:
               raise SystemExit('Page limit reached; previous data retained')
-          rows = sorted(items.values(), key=lambda r: r['rcept_no'], reverse=True)[:10000]
+          rows = sorted(items.values(), key=lambda r: r['rcept_no'], reverse=True)[:50000]
           if not rows:
               raise SystemExit('No data; previous data retained')
-          scope = 'OpenDART 전체 법인 최근 공시, 최대 7일·10,000건'
+          scope = 'OpenDART 전체 상장사 최근 30일 공시'
           if rows != old.get('items') or old.get('scope') != scope:
               path.write_text(json.dumps({'updated': now.isoformat(timespec='seconds'), 'scope': scope, 'items': rows}, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
           print('Disclosure records:', len(rows))
