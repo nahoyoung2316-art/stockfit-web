@@ -11,7 +11,7 @@ function title(t,d){return '<div class="eyebrow">STOCKFIT RESEARCH</div><h1>'+t+
 function head(t,p){return '<div class="head"><h2>'+t+'</h2>'+(p?'<button class="link" data-go="'+p+'">전체 보기 →</button>':'')+'</div>'}
 function filings(items){return items.slice(0,100).map(i=>{let link=dart(i.rcept_no),c=category(i.report_nm);return '<article class="issue"><span class="tag">'+c+'</span> <span class="muted">'+esc(i.corp_name)+' · '+date(i.rcept_dt)+'</span><h3>'+esc(i.report_nm)+'</h3><div class="toolbar">'+(link?'<a href="'+link+'" target="_blank" rel="noopener">공시 원문 ↗</a>':'')+'<button class="link" data-watch="'+esc(i.corp_name)+'">'+(watch.includes(i.corp_name)?'관심 해제':'관심 등록')+'</button></div></article>'}).join('')||'<div class="empty">표시할 공시가 없습니다. 데이터 수집 상태를 확인하세요.</div>'}
 function orders(){let list=[...data.orders].filter(o=>Number.isFinite(o.amount)&&o.amount>=0&&(orderBy!=='ratio'||Number.isFinite(o.ratio))).sort((a,b)=>(orderBy==='ratio'?b.ratio-a.ratio:b.amount-a.amount));return list.map((o,i)=>'<div class="row"><span class="tag">'+(i+1)+'</span><div class="body"><b>'+esc(o.company)+'</b><small>기준일 '+esc(o.asOf)+' · '+esc(o.scope)+'</small>'+(/^https:\/\//.test(o.url||'')?'<a href="'+esc(o.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div><b>'+(orderBy==='ratio'?o.ratio.toFixed(1)+'배':(o.amount/10000).toLocaleString('ko-KR')+'조 원')+'</b></div>').join('')||'<div class="empty">검증된 수주잔고 자료가 아직 등록되지 않았습니다.</div>'}
-function events(){return [...data.events].sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>'<div class="row"><span class="date">'+esc(e.date)+'</span><div class="body"><b>'+esc(e.company)+'</b><small>'+esc(e.title)+'</small></div>'+(/^https:\/\//.test(e.url||'')?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div>').join('')||'<div class="empty">확인된 기업 일정이 아직 등록되지 않았습니다.</div>'}
+function events(){let today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});return [...data.events].filter(e=>String(e.date).slice(0,10)>=today).sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>'<div class="row"><span class="date">'+esc(e.date)+'</span><div class="body"><b>'+esc(e.company)+'</b><small>'+esc(e.title)+'</small></div>'+(/^https:\/\//.test(e.url||'')?'<a href="'+esc(e.url)+'" target="_blank" rel="noopener">출처 ↗</a>':'')+'</div>').join('')||'<div class="empty">확인된 기업 일정이 아직 등록되지 않았습니다.</div>'}
 function chips(list,current,attr){return '<div class="toolbar">'+list.map(([v,l])=>'<button class="chip '+(v===current?'active':'')+'" data-'+attr+'="'+v+'">'+l+'</button>').join('')+'</div>'}
 function render(){
  document.getElementById('nav').innerHTML=pages.map(([id,l])=>'<button data-go="'+id+'" class="'+(page===id?'active':'')+'">'+l+'</button>').join('');
@@ -29,7 +29,7 @@ function render(){
   '<div id="results">'+filings(items.filter(i=>(!watching||watch.includes(i.corp_name))&&(watching||kind==='전체'||category(i.report_nm)===kind)&&((i.corp_name+' '+i.report_nm).toLowerCase().includes(query.toLowerCase()))))+'</div></section>';
  }
  if(page==='companies')body=companyPage();
- if(page==='orders')body=title('수주잔고 순위','검증된 보고서 기준 수주잔고를 비교합니다.')+'<section class="card section">'+chips([['amount','총액'],['ratio','매출 대비']],orderBy,'sort')+orders()+'<p class="note">보고서 기준일과 연결·별도 범위를 확인하세요. 기준이 다른 수치는 직접 비교에 한계가 있습니다.</p></section>';
+ if(page==='orders')body=title('수주잔고 순위','공시 원문에서 확인한 기업의 수주잔고를 비교합니다.')+'<section class="card section">'+orders()+'<p class="note">현재 확인된 기업 중 총액 순위입니다. 보고서 기준일과 연결·별도 범위가 달라 전체 시장 순위로 해석할 수 없습니다.</p></section>';
  if(page==='events')body=title('기업 일정','공식 자료로 확인한 기업별 일정을 모았습니다.')+'<section class="card section">'+head('등록 일정')+events()+'</section>';
  if((page==='home'||page==='issues'||page==='watch')&&data.disclosures.scope)body+='<p class="note">현재 자료 범위 · '+esc(data.disclosures.scope)+(data.disclosures.scope.includes('초기 수집분')?' · 전체 기업 자동 수집은 아직 연결되지 않았습니다. ':' · 화면은 1분마다 확인합니다. ')+'<a href="https://dart.fss.or.kr/" target="_blank" rel="noopener">DART에서 전체 공시 검색 ↗</a></p>';
  document.getElementById('main').innerHTML=body+'<p class="foot">출처 OpenDART 및 개별 기업 공식 자료. 공시 자료의 수집 범위와 기준 시각을 확인하세요. 투자 판단은 원문을 확인하세요.</p>';
@@ -63,4 +63,14 @@ async function refreshDisclosures(){
  }catch{}
 }
 
-render();init().then(()=>{refreshDisclosures();setInterval(refreshDisclosures,60000)});
+async function refreshMarket(){
+ try{
+  const base='https://raw.githubusercontent.com/nahoyoung2316-art/stockfit-web/dart-data/StockFit-Web-Beta/site/data/';
+  const suffix='?v='+Math.floor(Date.now()/60000);
+  let state=await fetch(base+'market-state.json'+suffix);if(!state.ok)return;
+  let r=await fetch(base+'events.json'+suffix);if(!r.ok)return;
+  let events=await r.json();if(!Array.isArray(events)||document.activeElement?.matches('input,textarea'))return;
+  if(JSON.stringify(events)!==JSON.stringify(data.events)){data.events=events;render()}
+ }catch{}
+}
+render();init().then(()=>{refreshDisclosures();refreshMarket();setInterval(refreshDisclosures,60000);setInterval(refreshMarket,60000)});
