@@ -1,34 +1,55 @@
 name: Update OpenDART snapshot
-
 on:
   workflow_dispatch:
   schedule:
     - cron: '17 0-10 * * 1-5'
-
 permissions:
   contents: write
-
 concurrency:
   group: disclosure-update
   cancel-in-progress: false
-
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+      - name: Fetch company directory
+        env:
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import io, json, os, zipfile, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+          key = os.environ.get('OPENDART_API_KEY', '').strip()
+          if not key:
+              raise SystemExit('OPENDART_API_KEY is required')
+          url = 'https://opendart.fss.or.kr/api/corpCode.xml?' + urllib.parse.urlencode({'crtfc_key': key})
+          try:
+              with urllib.request.urlopen(url, timeout=60) as response:
+                  archive = zipfile.ZipFile(io.BytesIO(response.read()))
+              root = ET.fromstring(archive.read(archive.namelist()[0]))
+          except Exception:
+              raise SystemExit('OpenDART company directory download failed') from None
+          companies = []
+          for item in root.findall('list'):
+              code = (item.findtext('stock_code') or '').strip()
+              if code:
+                  companies.append({'name': (item.findtext('corp_name') or '').strip(), 'code': code, 'corpCode': (item.findtext('corp_code') or '').strip()})
+          if not companies:
+              raise SystemExit('Empty company directory')
+          with open('StockFit-Web-Beta/site/data/companies.json', 'w', encoding='utf-8') as output:
+              json.dump(companies, output, ensure_ascii=False, separators=(',', ':'))
+          print('Company directory entries:', len(companies))
+          PY
       - name: Fetch disclosures
         env:
           OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
-        run: python3 scripts/update_disclosures.py
-
+        run: python3 StockFit-Web-Beta/scripts/update_disclosures.py
       - name: Publish snapshot
         run: |
           git config user.name "StockFit data updater"
           git config user.email "stockfit-updater@users.noreply.github.com"
-          git add site/data/disclosures.json
+          git add StockFit-Web-Beta/site/data/disclosures.json StockFit-Web-Beta/site/data/companies.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update OpenDART snapshot"
+            git commit -m "Update OpenDART company directory and disclosures"
             git push
           fi
