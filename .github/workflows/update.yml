@@ -70,11 +70,20 @@ jobs:
               path.write_text(json.dumps({'updated': now.isoformat(timespec='seconds'), 'scope': scope, 'items': rows}, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
           print('Disclosure records:', len(rows))
           PY
+      - name: Update corporate events
+        continue-on-error: true
+        env:
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+        run: |
+          git show "$GITHUB_SHA:StockFit-Web-Beta/scripts/update_market_events.py" > /tmp/stockfit-events.py
+          git show "$GITHUB_SHA:StockFit-Web-Beta/site/data/events.json" > /tmp/stockfit-events-seed.json
+          python3 /tmp/stockfit-events.py
       - name: Publish data only
         run: |
           git config user.name 'StockFit data updater'
           git config user.email 'stockfit-updater@users.noreply.github.com'
-          git add StockFit-Web-Beta/site/data/disclosures.json
+          git add StockFit-Web-Beta/site/data/disclosures.json StockFit-Web-Beta/site/data/events.json
+          if [ -f StockFit-Web-Beta/site/data/market-state.json ]; then git add StockFit-Web-Beta/site/data/market-state.json; fi
           if ! git diff --cached --quiet; then
             git commit -m 'Update disclosure data [skip ci]'
             git push origin HEAD:refs/heads/dart-data
